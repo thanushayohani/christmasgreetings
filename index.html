@@ -1,0 +1,1447 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>3D North Pole Christmas Greeter & Carol Chorus</title>
+  <!-- Tailwind CSS for responsive translucent HUD -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts for festive display & crisp UI -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Mountains+of+Christmas:wght@700&family=Plus+Jakarta+Sans:wght@400;600;700&display=swap" rel="stylesheet" />
+
+  <!-- Import Map for Three.js & Addons (OrbitControls) -->
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.164.1/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.164.1/examples/jsm/"
+      }
+    }
+  </script>
+
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      background: #081426;
+      color: #f8fafc;
+      user-select: none;
+    }
+
+    .font-festive {
+      font-family: 'Mountains of Christmas', cursive;
+    }
+
+    /* Full-bleed 3D WebGL Canvas */
+    #scene-container {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 0;
+      cursor: grab;
+    }
+    #scene-container:active {
+      cursor: grabbing;
+    }
+
+    /* Translucent Frosted HUD Panels */
+    .hud-glass {
+      background: rgba(11, 24, 44, 0.72);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+    }
+
+    /* Mirror webcam feed for natural wave interaction */
+    .mirror-view {
+      transform: scaleX(-1);
+    }
+
+    /* Allow text selection inside inputs */
+    input, select {
+      user-select: text;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- 3D Three.js Viewport -->
+  <div id="scene-container" aria-label="3D North Pole Winter Scene"></div>
+
+  <!-- HUD OVERLAY LAYER -->
+  <div class="fixed inset-0 z-10 pointer-events-none flex flex-col justify-between p-3 sm:p-5">
+
+    <!-- TOP BAR: Title, Status Badges, and Webcam PiP -->
+    <div class="flex flex-col lg:flex-row items-start justify-between gap-3">
+
+      <!-- Left: App Title & Live Status Pills -->
+      <div class="pointer-events-auto hud-glass rounded-2xl p-3.5 sm:p-4 max-w-xl">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h1 class="font-festive text-3xl sm:text-4xl text-amber-300 tracking-wide drop-shadow">
+            3D North Pole Wonderland
+          </h1>
+          <span class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-white/10 text-sky-200 border border-white/15">
+            🖱️ Drag to Orbit • Scroll to Zoom
+          </span>
+        </div>
+
+        <p class="text-xs sm:text-sm text-slate-300 mt-1">
+          Wave at your webcam, press <kbd class="px-1.5 py-0.5 bg-red-600 text-white font-bold rounded border border-red-400">E</kbd> to talk to 3D Santa, or play a Christmas carol!
+        </p>
+
+        <!-- Real-Time Status Badges -->
+        <div class="flex flex-wrap items-center gap-2 mt-3 text-xs font-semibold">
+          <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-900/80 border border-slate-700 text-slate-200">
+            <span id="dot-camera" class="w-2 h-2 rounded-full bg-slate-500"></span>
+            <span id="text-camera">Camera: Off</span>
+          </span>
+
+          <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-900/80 border border-slate-700 text-slate-200">
+            <span id="dot-mic" class="w-2 h-2 rounded-full bg-amber-400"></span>
+            <span id="text-mic">Press [E] to Speak</span>
+          </span>
+
+          <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-900/80 border border-slate-700 text-slate-200">
+            <span id="dot-carol" class="w-2 h-2 rounded-full bg-slate-500"></span>
+            <span id="text-carol">Chorus: Ready</span>
+          </span>
+        </div>
+      </div>
+
+      <!-- Right: Webcam Picture-in-Picture Hand Tracker -->
+      <div class="pointer-events-auto hud-glass rounded-2xl p-3 w-full sm:w-72 shrink-0">
+        <div class="flex items-center justify-between mb-2">
+          <span class="text-xs font-bold text-amber-300 flex items-center gap-1.5">
+            👋 Wave Detector
+          </span>
+          <button id="btn-toggle-camera" class="px-2.5 py-1 rounded-lg bg-red-600 hover:bg-red-500 text-white text-xs font-bold transition active:scale-95">
+            Enable Webcam
+          </button>
+        </div>
+
+        <div class="relative w-full h-32 bg-slate-950/90 rounded-xl overflow-hidden border border-slate-700 flex items-center justify-center">
+          <video id="webcam-video" autoplay playsinline muted class="w-full h-full object-cover mirror-view hidden"></video>
+          <canvas id="hand-canvas" class="absolute inset-0 w-full h-full mirror-view pointer-events-none"></canvas>
+          <div id="webcam-placeholder" class="text-center px-3">
+            <p class="text-[11px] text-slate-300 leading-snug">
+              Enable webcam to wave at Santa in 3D, or click <strong>Wave / Greet</strong> below!
+            </p>
+          </div>
+        </div>
+
+        <div class="mt-2 flex items-center justify-between gap-2">
+          <span id="wave-feedback" class="text-[11px] text-slate-300 truncate">Ready for wave</span>
+          <button id="btn-manual-wave" class="shrink-0 px-2.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-xs transition active:scale-95">
+            🙋 Wave / Greet
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- CENTER-BOTTOM: Floating Santa Speech Bubble -->
+    <div class="flex justify-center my-auto pointer-events-none">
+      <div class="pointer-events-auto bg-white/95 text-slate-900 rounded-2xl px-4 py-3 sm:px-5 sm:py-3.5 shadow-2xl border-2 border-amber-300 max-w-xl w-full flex items-center justify-between gap-3">
+        <div>
+          <span class="block text-[11px] font-extrabold uppercase tracking-wider text-red-600">
+            🎅 3D Santa Claus says:
+          </span>
+          <p id="santa-speech-text" class="text-sm sm:text-base font-bold text-slate-800 leading-snug">
+            "Ho, ho, ho! Welcome to our 3D North Pole clearing! Wave at me or press E to chat!"
+          </p>
+        </div>
+        <button id="btn-replay-voice" title="Replay voice" aria-label="Replay Santa's voice" class="shrink-0 p-2 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-900 transition active:scale-95">
+          🔊
+        </button>
+      </div>
+    </div>
+
+    <!-- BOTTOM DOCK: Voice/Chat Input & 3D Carol Jukebox -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-3 items-end">
+
+      <!-- Talk to Santa (Press E + Text Fallback) -->
+      <div class="pointer-events-auto lg:col-span-6 hud-glass rounded-2xl p-3.5 space-y-2">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-xs font-bold text-amber-300">🎙️ Talk to Santa (Press <kbd class="px-1.5 py-0.5 bg-slate-800 rounded border border-slate-600">E</kbd>)</span>
+          <button id="btn-talk-e" class="px-3 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold transition active:scale-95">
+            🎤 Speak Now [E]
+          </button>
+        </div>
+
+        <div class="text-xs text-slate-300 truncate">
+          <span class="text-slate-400">You: </span>
+          <span id="user-transcript" class="text-emerald-300 italic">Say "Merry Christmas", "Sing a carol", or "Rudolph"...</span>
+        </div>
+
+        <form id="chat-form" class="flex gap-2">
+          <input
+            id="chat-input"
+            type="text"
+            placeholder="Or type a message to Santa..."
+            class="flex-1 bg-slate-950/80 border border-slate-700 rounded-xl px-3 py-1.5 text-xs sm:text-sm text-white placeholder-slate-400 focus:outline-none focus:border-amber-400"
+          />
+          <button type="submit" class="px-3.5 py-1.5 rounded-xl bg-red-600 hover:bg-red-500 text-white font-bold text-xs sm:text-sm transition active:scale-95">
+            Send
+          </button>
+        </form>
+      </div>
+
+      <!-- Christmas Carol Chorus Controller -->
+      <div class="pointer-events-auto lg:col-span-6 hud-glass rounded-2xl p-3.5 space-y-2">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <span class="block text-[11px] font-bold uppercase tracking-wider text-amber-300">🎶 3D Chorus Jukebox</span>
+            <h2 id="carol-title" class="text-sm sm:text-base font-bold text-white">1. Jingle Bells</h2>
+          </div>
+
+          <div class="flex items-center gap-1.5">
+            <select id="carol-select" aria-label="Select Christmas Carol" class="bg-slate-900 text-white text-xs font-semibold px-2.5 py-2 rounded-xl border border-slate-700 focus:outline-none focus:border-amber-400">
+              <option value="0">Jingle Bells</option>
+              <option value="1">We Wish You a Merry Christmas</option>
+              <option value="2">Silent Night</option>
+            </select>
+
+            <button id="btn-carol-toggle" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow transition active:scale-95">
+              ▶ Sing Carol
+            </button>
+
+            <button id="btn-carol-next" class="px-2.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-semibold text-xs transition active:scale-95" title="Next Carol">
+              ⏭
+            </button>
+          </div>
+        </div>
+
+        <!-- Melody Progress Bar + Local Setup Hint -->
+        <div class="w-full h-1.5 bg-slate-900 rounded-full overflow-hidden">
+          <div id="carol-progress" class="h-full bg-gradient-to-r from-red-500 via-amber-400 to-emerald-400 w-0 transition-all duration-150"></div>
+        </div>
+        <p class="text-[10px] text-slate-400">
+          Run locally via <code class="text-amber-200">python3 -m http.server 8000</code> or <code class="text-amber-200">npx serve .</code> at <code class="text-sky-300">http://localhost:8000</code> for camera & mic access.
+        </p>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- Main ES Module: Three.js 3D Scene + MediaPipe Hand Tracking + Web Speech + Web Audio -->
+  <script type="module">
+    import * as THREE from "three";
+    import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+    import { HandLandmarker, FilesetResolver } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
+
+    // =========================================================================
+    // 1. APPLICATION STATE
+    // =========================================================================
+    const state = {
+      cameraActive: false,
+      handLandmarker: null,
+      lastVideoTime: -1,
+      wristHistory: [],
+      lastWaveTriggerTime: 0,
+      waveCooldownMs: 3500,
+      santaWaveTimer: 0,       // Controls 3D right arm waving animation (seconds)
+      santaSpeaking: false,
+      isListening: false,
+      isCarolsPlaying: false,
+      currentCarolIndex: 0,
+      carolTimerId: null,
+      carolNoteIndex: 0,
+      audioCtx: null,
+      mouthOpenTargets: [0, 0, 0, 0] // [Santa, Elf, Snowman, Reindeer]
+    };
+
+    // =========================================================================
+    // 2. THREE.JS 3D NORTH POLE WINTER WONDERLAND SCENE
+    // =========================================================================
+    const container = document.getElementById("scene-container");
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x0c1e38);
+    scene.fog = new THREE.FogExp2(0x0c1e38, 0.026);
+
+    const camera = new THREE.PerspectiveCamera(48, window.innerWidth / window.innerHeight, 0.1, 120);
+    camera.position.set(0, 3.6, 11.2);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.15;
+    container.appendChild(renderer.domElement);
+
+    // OrbitControls for interactive 3D camera movement
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.target.set(0, 1.5, 0);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.06;
+    controls.minDistance = 5.5;
+    controls.maxDistance = 20;
+    controls.maxPolarAngle = Math.PI * 0.48; // Prevent going underneath the snow
+    controls.minPolarAngle = 0.2;
+
+    // --- LIGHTING (Cozy Twilight Sky + Warm Fireplace/Lamp Glow) ---
+    const hemiLight = new THREE.HemisphereLight(0x93c5fd, 0x1e293b, 0.85);
+    scene.add(hemiLight);
+
+    const moonLight = new THREE.DirectionalLight(0xdbeafe, 1.1);
+    moonLight.position.set(8, 15, 10);
+    moonLight.castShadow = true;
+    moonLight.shadow.mapSize.set(1024, 1024);
+    moonLight.shadow.camera.near = 1;
+    moonLight.shadow.camera.far = 40;
+    const d = 14;
+    moonLight.shadow.camera.left = -d;
+    moonLight.shadow.camera.right = d;
+    moonLight.shadow.camera.top = d;
+    moonLight.shadow.camera.bottom = -d;
+    scene.add(moonLight);
+
+    // Warm golden front fill light illuminating the characters
+    const warmFrontLight = new THREE.PointLight(0xffb74d, 2.2, 18);
+    warmFrontLight.position.set(0, 3.2, 5.5);
+    scene.add(warmFrontLight);
+
+    // --- SNOWY CLEARING GROUND & HILLS ---
+    const groundGeo = new THREE.CircleGeometry(42, 64);
+    const groundMat = new THREE.MeshStandardMaterial({
+      color: 0xf1f5f9,
+      roughness: 0.88,
+      metalness: 0.02
+    });
+    const ground = new THREE.Mesh(groundGeo, groundMat);
+    ground.rotation.x = -Math.PI / 2;
+    ground.receiveShadow = true;
+    scene.add(ground);
+
+    // Gentle snow mounds around the perimeter
+    const moundMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.9 });
+    const moundPositions = [
+      [-9, -6, 4.5], [9, -5, 4.2], [-11, 2, 3.8], [11, 3, 4.0], [0, -11, 6.0]
+    ];
+    moundPositions.forEach(([mx, mz, mr]) => {
+      const mound = new THREE.Mesh(new THREE.SphereGeometry(mr, 24, 16), moundMat);
+      mound.position.set(mx, -mr * 0.65, mz);
+      mound.receiveShadow = true;
+      scene.add(mound);
+    });
+
+    // --- HELPER: CREATE SNOWY PINE TREES ---
+    function createPineTree(x, z, scale = 1) {
+      const treeGroup = new THREE.Group();
+      const trunk = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.18, 0.26, 1.1, 10),
+        new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.9 })
+      );
+      trunk.position.y = 0.55;
+      trunk.castShadow = true;
+      treeGroup.add(trunk);
+
+      const foliageMat = new THREE.MeshStandardMaterial({ color: 0x14532d, roughness: 0.8 });
+      const snowCapMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.85 });
+
+      for (let i = 0; i < 3; i++) {
+        const radius = (1.35 - i * 0.32);
+        const height = 1.55 - i * 0.2;
+        const cone = new THREE.Mesh(new THREE.ConeGeometry(radius, height, 12), foliageMat);
+        cone.position.y = 1.45 + i * 0.95;
+        cone.castShadow = true;
+        treeGroup.add(cone);
+
+        // White snow layer on top of each tier
+        const snowCone = new THREE.Mesh(new THREE.ConeGeometry(radius * 0.72, height * 0.45, 12), snowCapMat);
+        snowCone.position.y = 1.78 + i * 0.95;
+        treeGroup.add(snowCone);
+      }
+
+      treeGroup.position.set(x, 0, z);
+      treeGroup.scale.setScalar(scale);
+      scene.add(treeGroup);
+      return treeGroup;
+    }
+
+    // Background forest ring
+    const forestCoords = [
+      [-7.5, -4.5, 1.2], [7.8, -4.2, 1.25], [-5.8, -7.2, 1.45], [5.8, -7.0, 1.4],
+      [-9.2, 0.5, 1.1], [9.4, 0.8, 1.15], [-2.8, -8.5, 1.3], [3.0, -8.2, 1.35]
+    ];
+    forestCoords.forEach(([tx, tz, ts]) => createPineTree(tx, tz, ts));
+
+    // --- HERO DECORATED 3D CHRISTMAS TREE (Behind & Slightly Left of Chorus) ---
+    const heroTree = createPineTree(-4.2, -2.6, 1.65);
+    // Golden Star Topper
+    const starMesh = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.32, 0),
+      new THREE.MeshStandardMaterial({
+        color: 0xfacc15,
+        emissive: 0xf59e0b,
+        emissiveIntensity: 0.9,
+        roughness: 0.2
+      })
+    );
+    starMesh.position.y = 4.25;
+    heroTree.add(starMesh);
+
+    // Glowing Ornaments on the Hero Tree
+    const ornamentColors = [0xef4444, 0xfacc15, 0x38bdf8, 0xf472b6, 0x4ade80];
+    const ornamentMeshes = [];
+    for (let i = 0; i < 24; i++) {
+      const t = i / 24;
+      const angle = i * 2.35;
+      const y = 1.15 + t * 2.55;
+      const r = (1.3 - t * 0.92);
+      const color = ornamentColors[i % ornamentColors.length];
+      const orb = new THREE.Mesh(
+        new THREE.SphereGeometry(0.085, 12, 12),
+        new THREE.MeshStandardMaterial({
+          color,
+          emissive: color,
+          emissiveIntensity: 0.55,
+          roughness: 0.25
+        })
+      );
+      orb.position.set(Math.cos(angle) * r, y, Math.sin(angle) * r);
+      heroTree.add(orb);
+      ornamentMeshes.push(orb);
+    }
+
+    // --- WRAPPED PRESENTS UNDER THE TREE ---
+    function createGiftBox(x, z, w, h, d, boxColor, ribbonColor, rotY = 0) {
+      const gift = new THREE.Group();
+      const box = new THREE.Mesh(
+        new THREE.BoxGeometry(w, h, d),
+        new THREE.MeshStandardMaterial({ color: boxColor, roughness: 0.4 })
+      );
+      box.position.y = h / 2;
+      box.castShadow = true;
+      gift.add(box);
+
+      const ribbonMat = new THREE.MeshStandardMaterial({ color: ribbonColor, roughness: 0.3, metalness: 0.2 });
+      const r1 = new THREE.Mesh(new THREE.BoxGeometry(w + 0.03, h + 0.02, 0.09), ribbonMat);
+      r1.position.y = h / 2;
+      const r2 = new THREE.Mesh(new THREE.BoxGeometry(0.09, h + 0.02, d + 0.03), ribbonMat);
+      r2.position.y = h / 2;
+      gift.add(r1, r2);
+
+      gift.position.set(x, 0, z);
+      gift.rotation.y = rotY;
+      scene.add(gift);
+    }
+
+    createGiftBox(-3.4, -1.6, 0.65, 0.55, 0.65, 0xdc2626, 0xfacc15, 0.3);
+    createGiftBox(-4.8, -1.5, 0.55, 0.45, 0.55, 0x16a34a, 0xffffff, -0.4);
+    createGiftBox(-4.0, -1.2, 0.45, 0.38, 0.45, 0x2563eb, 0xfacc15, 0.8);
+
+    // --- GLOWING WOODEN NORTH POLE LAMP POSTS ---
+    function createLampPost(x, z) {
+      const post = new THREE.Group();
+      const pole = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.08, 0.11, 3.2, 10),
+        new THREE.MeshStandardMaterial({ color: 0x3f2305, roughness: 0.85 })
+      );
+      pole.position.y = 1.6;
+      pole.castShadow = true;
+      post.add(pole);
+
+      const lantern = new THREE.Mesh(
+        new THREE.BoxGeometry(0.36, 0.44, 0.36),
+        new THREE.MeshStandardMaterial({
+          color: 0xfef08a,
+          emissive: 0xf59e0b,
+          emissiveIntensity: 1.2
+        })
+      );
+      lantern.position.y = 3.35;
+      post.add(lantern);
+
+      const cap = new THREE.Mesh(
+        new THREE.ConeGeometry(0.32, 0.28, 4),
+        new THREE.MeshStandardMaterial({ color: 0x1e293b })
+      );
+      cap.position.y = 3.68;
+      cap.rotation.y = Math.PI / 4;
+      post.add(cap);
+
+      const lampLight = new THREE.PointLight(0xffb74d, 1.6, 9);
+      lampLight.position.set(0, 3.35, 0);
+      post.add(lampLight);
+
+      post.position.set(x, 0, z);
+      scene.add(post);
+    }
+
+    createLampPost(4.4, -1.8);
+    createLampPost(-5.6, 1.5);
+
+    // =========================================================================
+    // 3. EXPRESSIVE 3D CHARACTERS (SANTA, ELF, SNOWMAN, REINDEER)
+    // =========================================================================
+    const matSkin = new THREE.MeshStandardMaterial({ color: 0xffd1a9, roughness: 0.65 });
+    const matRed = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.55 });
+    const matWhite = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.7 });
+    const matBlack = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.4 });
+    const matGold = new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.65, roughness: 0.25 });
+    const matMouth = new THREE.MeshStandardMaterial({ color: 0x7f1d1d, roughness: 0.5 });
+    const matBlush = new THREE.MeshStandardMaterial({ color: 0xfb7185, roughness: 0.7 });
+
+    // --- 3D SANTA CLAUS (CENTER STAGE) ---
+    function build3DSanta() {
+      const root = new THREE.Group();
+
+      // Boots
+      const bootGeo = new THREE.CylinderGeometry(0.18, 0.21, 0.42, 14);
+      const leftBoot = new THREE.Mesh(bootGeo, matBlack);
+      leftBoot.position.set(-0.28, 0.21, 0.05);
+      const rightBoot = new THREE.Mesh(bootGeo, matBlack);
+      rightBoot.position.set(0.28, 0.21, 0.05);
+      root.add(leftBoot, rightBoot);
+
+      // Jolly Red Coat Torso
+      const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.48, 0.66, 1.18, 20), matRed);
+      torso.position.y = 0.98;
+      torso.castShadow = true;
+      root.add(torso);
+
+      // Vertical White Fur Trim
+      const trim = new THREE.Mesh(new THREE.BoxGeometry(0.16, 1.14, 0.14), matWhite);
+      trim.position.set(0, 0.98, 0.54);
+      root.add(trim);
+
+      // Bottom Coat Fur Hem
+      const hem = new THREE.Mesh(new THREE.TorusGeometry(0.64, 0.09, 10, 24), matWhite);
+      hem.rotation.x = Math.PI / 2;
+      hem.position.y = 0.42;
+      root.add(hem);
+
+      // Black Belt & Golden Buckle
+      const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.57, 0.59, 0.16, 22), matBlack);
+      belt.position.y = 0.88;
+      root.add(belt);
+
+      const buckle = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.22, 0.08), matGold);
+      buckle.position.set(0, 0.88, 0.58);
+      root.add(buckle);
+
+      // Left Relaxed Arm
+      const leftArm = new THREE.Group();
+      leftArm.position.set(-0.56, 1.42, 0);
+      const lSleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.15, 0.62, 12), matRed);
+      lSleeve.position.y = -0.28;
+      const lMitten = new THREE.Mesh(new THREE.SphereGeometry(0.14, 12, 12), new THREE.MeshStandardMaterial({ color: 0x15803d }));
+      lMitten.position.y = -0.62;
+      leftArm.add(lSleeve, lMitten);
+      leftArm.rotation.z = 0.24;
+      root.add(leftArm);
+
+      // Right Articulated Waving Arm (Pivots at Shoulder!)
+      const rightArmPivot = new THREE.Group();
+      rightArmPivot.position.set(0.56, 1.44, 0);
+      const rSleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.15, 0.64, 12), matRed);
+      rSleeve.position.y = -0.28;
+      const rCuff = new THREE.Mesh(new THREE.TorusGeometry(0.14, 0.05, 8, 16), matWhite);
+      rCuff.rotation.x = Math.PI / 2;
+      rCuff.position.y = -0.56;
+      const rMitten = new THREE.Mesh(new THREE.SphereGeometry(0.15, 12, 12), new THREE.MeshStandardMaterial({ color: 0x15803d }));
+      rMitten.position.y = -0.66;
+      rightArmPivot.add(rSleeve, rCuff, rMitten);
+      rightArmPivot.rotation.z = -0.25;
+      root.add(rightArmPivot);
+
+      // Head Group (Bobs when singing/speaking)
+      const headGroup = new THREE.Group();
+      headGroup.position.set(0, 1.88, 0);
+
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.38, 22, 22), matSkin);
+      head.castShadow = true;
+      headGroup.add(head);
+
+      // Eyes & Rosy Cheeks
+      const eyeGeo = new THREE.SphereGeometry(0.045, 10, 10);
+      const leftEye = new THREE.Mesh(eyeGeo, matBlack);
+      leftEye.position.set(-0.13, 0.06, 0.34);
+      const rightEye = new THREE.Mesh(eyeGeo, matBlack);
+      rightEye.position.set(0.13, 0.06, 0.34);
+
+      const cheekGeo = new THREE.SphereGeometry(0.065, 10, 10);
+      const lCheek = new THREE.Mesh(cheekGeo, matBlush);
+      lCheek.position.set(-0.21, -0.04, 0.30);
+      const rCheek = new THREE.Mesh(cheekGeo, matBlush);
+      rCheek.position.set(0.21, -0.04, 0.30);
+
+      // Nose
+      const nose = new THREE.Mesh(new THREE.SphereGeometry(0.065, 12, 12), new THREE.MeshStandardMaterial({ color: 0xf87171 }));
+      nose.position.set(0, -0.01, 0.38);
+
+      // Fluffy White Beard & Mustache
+      const beard = new THREE.Mesh(new THREE.SphereGeometry(0.36, 18, 18), matWhite);
+      beard.scale.set(1.05, 1.15, 0.85);
+      beard.position.set(0, -0.22, 0.16);
+
+      const mustacheL = new THREE.Mesh(new THREE.SphereGeometry(0.11, 12, 12), matWhite);
+      mustacheL.scale.set(1.4, 0.65, 0.7);
+      mustacheL.position.set(-0.11, -0.09, 0.35);
+
+      const mustacheR = mustacheL.clone();
+      mustacheR.position.x = 0.11;
+
+      // Animated Mouth
+      const mouth = new THREE.Mesh(new THREE.SphereGeometry(0.075, 12, 12), matMouth);
+      mouth.scale.set(1.1, 0.45, 0.5);
+      mouth.position.set(0, -0.18, 0.38);
+
+      // Santa Hat + White Brim + Pom-Pom
+      const hatBrim = new THREE.Mesh(new THREE.TorusGeometry(0.37, 0.085, 12, 24), matWhite);
+      hatBrim.rotation.x = Math.PI / 2;
+      hatBrim.position.y = 0.22;
+
+      const hatCone = new THREE.Mesh(new THREE.ConeGeometry(0.35, 0.72, 18), matRed);
+      hatCone.position.set(0.06, 0.54, -0.04);
+      hatCone.rotation.z = -0.22;
+
+      const pomPom = new THREE.Mesh(new THREE.SphereGeometry(0.11, 12, 12), matWhite);
+      pomPom.position.set(0.22, 0.86, -0.08);
+
+      headGroup.add(leftEye, rightEye, lCheek, rCheek, nose, beard, mustacheL, mustacheR, mouth, hatBrim, hatCone, pomPom);
+      root.add(headGroup);
+
+      root.position.set(0, 0, 0.6);
+      scene.add(root);
+
+      return { root, headGroup, rightArmPivot, mouth };
+    }
+
+    // --- 3D JINGLE THE ELF (LEFT OF SANTA) ---
+    function build3DElf() {
+      const root = new THREE.Group();
+      const matGreen = new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.6 });
+
+      // Legs
+      const legGeo = new THREE.CylinderGeometry(0.09, 0.09, 0.45, 10);
+      const lLeg = new THREE.Mesh(legGeo, matRed);
+      lLeg.position.set(-0.16, 0.22, 0);
+      const rLeg = new THREE.Mesh(legGeo, matWhite);
+      rLeg.position.set(0.16, 0.22, 0);
+      root.add(lLeg, rLeg);
+
+      // Green Tunic
+      const tunic = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.42, 0.85, 16), matGreen);
+      tunic.position.y = 0.82;
+      tunic.castShadow = true;
+      root.add(tunic);
+
+      // Head Group
+      const headGroup = new THREE.Group();
+      headGroup.position.set(0, 1.48, 0);
+
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.30, 18, 18), matSkin);
+      headGroup.add(head);
+
+      // Pointy Elf Ears
+      const earGeo = new THREE.ConeGeometry(0.07, 0.22, 8);
+      const lEar = new THREE.Mesh(earGeo, matSkin);
+      lEar.position.set(-0.32, 0.02, 0);
+      lEar.rotation.z = Math.PI / 2.4;
+      const rEar = new THREE.Mesh(earGeo, matSkin);
+      rEar.position.set(0.32, 0.02, 0);
+      rEar.rotation.z = -Math.PI / 2.4;
+
+      // Eyes & Mouth
+      const lEye = new THREE.Mesh(new THREE.SphereGeometry(0.038, 8, 8), matBlack);
+      lEye.position.set(-0.10, 0.05, 0.27);
+      const rEye = lEye.clone();
+      rEye.position.x = 0.10;
+
+      const mouth = new THREE.Mesh(new THREE.SphereGeometry(0.06, 10, 10), matMouth);
+      mouth.scale.set(1, 0.45, 0.5);
+      mouth.position.set(0, -0.10, 0.28);
+
+      // Tall Elf Hat + Gold Jingle Bell
+      const hat = new THREE.Mesh(new THREE.ConeGeometry(0.29, 0.68, 16), matGreen);
+      hat.position.y = 0.48;
+      const bell = new THREE.Mesh(new THREE.SphereGeometry(0.08, 10, 10), matGold);
+      bell.position.y = 0.82;
+
+      headGroup.add(lEar, rEar, lEye, rEye, mouth, hat, bell);
+      root.add(headGroup);
+
+      root.position.set(-1.95, 0, 0.2);
+      root.rotation.y = 0.28;
+      scene.add(root);
+
+      return { root, headGroup, mouth };
+    }
+
+    // --- 3D FROSTY THE SNOWMAN (RIGHT OF SANTA) ---
+    function build3DSnowman() {
+      const root = new THREE.Group();
+
+      const bottomBall = new THREE.Mesh(new THREE.SphereGeometry(0.52, 20, 20), matWhite);
+      bottomBall.position.y = 0.48;
+      bottomBall.castShadow = true;
+
+      const midBall = new THREE.Mesh(new THREE.SphereGeometry(0.39, 20, 20), matWhite);
+      midBall.position.y = 1.18;
+      midBall.castShadow = true;
+
+      // Coal Buttons
+      const btn1 = new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 8), matBlack);
+      btn1.position.set(0, 1.26, 0.37);
+      const btn2 = btn1.clone();
+      btn2.position.set(0, 1.10, 0.38);
+
+      // Cozy Red Scarf
+      const scarf = new THREE.Mesh(new THREE.TorusGeometry(0.31, 0.075, 10, 20), matRed);
+      scarf.rotation.x = Math.PI / 2;
+      scarf.position.y = 1.50;
+
+      // Stick Arms
+      const stickMat = new THREE.MeshStandardMaterial({ color: 0x5c3a21 });
+      const lStick = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.035, 0.65, 8), stickMat);
+      lStick.position.set(-0.54, 1.32, 0);
+      lStick.rotation.z = 0.85;
+      const rStick = lStick.clone();
+      rStick.position.x = 0.54;
+      rStick.rotation.z = -0.85;
+
+      root.add(bottomBall, midBall, btn1, btn2, scarf, lStick, rStick);
+
+      // Head Group
+      const headGroup = new THREE.Group();
+      headGroup.position.set(0, 1.76, 0);
+
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.29, 20, 20), matWhite);
+      headGroup.add(head);
+
+      // Carrot Nose
+      const carrot = new THREE.Mesh(
+        new THREE.ConeGeometry(0.055, 0.28, 10),
+        new THREE.MeshStandardMaterial({ color: 0xf97316 })
+      );
+      carrot.rotation.x = Math.PI / 2;
+      carrot.position.set(0, 0.0, 0.36);
+
+      // Coal Eyes & Mouth
+      const lEye = new THREE.Mesh(new THREE.SphereGeometry(0.038, 8, 8), matBlack);
+      lEye.position.set(-0.10, 0.08, 0.26);
+      const rEye = lEye.clone();
+      rEye.position.x = 0.10;
+
+      const mouth = new THREE.Mesh(new THREE.SphereGeometry(0.055, 10, 10), matBlack);
+      mouth.scale.set(1.1, 0.45, 0.5);
+      mouth.position.set(0, -0.10, 0.27);
+
+      // Top Hat
+      const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.36, 0.05, 18), matBlack);
+      brim.position.y = 0.25;
+      const hatTop = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.24, 0.36, 18), matBlack);
+      hatTop.position.y = 0.44;
+      const hatBand = new THREE.Mesh(new THREE.CylinderGeometry(0.245, 0.245, 0.07, 18), matRed);
+      hatBand.position.y = 0.31;
+
+      headGroup.add(carrot, lEye, rEye, mouth, brim, hatTop, hatBand);
+      root.add(headGroup);
+
+      root.position.set(1.95, 0, 0.2);
+      root.rotation.y = -0.28;
+      scene.add(root);
+
+      return { root, headGroup, mouth };
+    }
+
+    // --- 3D RUDOLPH THE REINDEER (FAR RIGHT) ---
+    function build3DReindeer() {
+      const root = new THREE.Group();
+      const matFur = new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.75 });
+      const matSnout = new THREE.MeshStandardMaterial({ color: 0xfde68a, roughness: 0.7 });
+      const matAntler = new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.85 });
+
+      // Legs
+      const legGeo = new THREE.CylinderGeometry(0.075, 0.075, 0.55, 10);
+      const lLeg = new THREE.Mesh(legGeo, matFur);
+      lLeg.position.set(-0.16, 0.27, 0);
+      const rLeg = new THREE.Mesh(legGeo, matFur);
+      rLeg.position.set(0.16, 0.27, 0);
+      root.add(lLeg, rLeg);
+
+      // Body
+      const body = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.36, 0.82, 16), matFur);
+      body.position.y = 0.88;
+      body.castShadow = true;
+      root.add(body);
+
+      // Collar + Gold Bell
+      const collar = new THREE.Mesh(new THREE.TorusGeometry(0.27, 0.055, 8, 18), new THREE.MeshStandardMaterial({ color: 0x15803d }));
+      collar.rotation.x = Math.PI / 2;
+      collar.position.y = 1.28;
+      const bell = new THREE.Mesh(new THREE.SphereGeometry(0.08, 10, 10), matGold);
+      bell.position.set(0, 1.24, 0.30);
+      root.add(collar, bell);
+
+      // Head Group
+      const headGroup = new THREE.Group();
+      headGroup.position.set(0, 1.56, 0.04);
+
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.30, 18, 18), matFur);
+      headGroup.add(head);
+
+      const snout = new THREE.Mesh(new THREE.SphereGeometry(0.18, 14, 14), matSnout);
+      snout.scale.set(1.1, 0.85, 1.1);
+      snout.position.set(0, -0.06, 0.24);
+
+      // Glowing Red Nose!
+      const redNose = new THREE.Mesh(
+        new THREE.SphereGeometry(0.085, 12, 12),
+        new THREE.MeshStandardMaterial({
+          color: 0xef4444,
+          emissive: 0xdc2626,
+          emissiveIntensity: 1.1
+        })
+      );
+      redNose.position.set(0, -0.02, 0.41);
+
+      // Eyes & Mouth
+      const lEye = new THREE.Mesh(new THREE.SphereGeometry(0.038, 8, 8), matBlack);
+      lEye.position.set(-0.11, 0.08, 0.26);
+      const rEye = lEye.clone();
+      rEye.position.x = 0.11;
+
+      const mouth = new THREE.Mesh(new THREE.SphereGeometry(0.055, 10, 10), matMouth);
+      mouth.scale.set(1.0, 0.45, 0.5);
+      mouth.position.set(0, -0.16, 0.34);
+
+      // Antlers
+      const antlerMainL = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.035, 0.48, 8), matAntler);
+      antlerMainL.position.set(-0.16, 0.42, -0.02);
+      antlerMainL.rotation.z = 0.25;
+      const antlerMainR = antlerMainL.clone();
+      antlerMainR.position.x = 0.16;
+      antlerMainR.rotation.z = -0.25;
+
+      headGroup.add(snout, redNose, lEye, rEye, mouth, antlerMainL, antlerMainR);
+      root.add(headGroup);
+
+      root.position.set(3.55, 0, -0.35);
+      root.rotation.y = -0.45;
+      scene.add(root);
+
+      return { root, headGroup, mouth };
+    }
+
+    // Instantiate all 4 3D Characters
+    const santa3D = build3DSanta();
+    const elf3D = build3DElf();
+    const snowman3D = build3DSnowman();
+    const reindeer3D = build3DReindeer();
+    const allCharacters3D = [santa3D, elf3D, snowman3D, reindeer3D];
+
+    // --- 3D FALLING SNOW PARTICLE SYSTEM ---
+    const snowCount = 900;
+    const snowPositions = new Float32Array(snowCount * 3);
+    const snowSpeeds = new Float32Array(snowCount);
+
+    for (let i = 0; i < snowCount; i++) {
+      snowPositions[i * 3] = (Math.random() - 0.5) * 32;
+      snowPositions[i * 3 + 1] = Math.random() * 16;
+      snowPositions[i * 3 + 2] = (Math.random() - 0.5) * 32;
+      snowSpeeds[i] = 0.9 + Math.random() * 1.4;
+    }
+
+    const snowGeo = new THREE.BufferGeometry();
+    snowGeo.setAttribute("position", new THREE.BufferAttribute(snowPositions, 3));
+    const snowMat = new THREE.PointsMaterial({
+      color: 0xffffff,
+      size: 0.11,
+      transparent: true,
+      opacity: 0.85
+    });
+    const snowParticles = new THREE.Points(snowGeo, snowMat);
+    scene.add(snowParticles);
+
+    // Handle window resize cleanly
+    window.addEventListener("resize", () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    // =========================================================================
+    // 4. SANTA GREETINGS & SPEECH SYNTHESIS
+    // =========================================================================
+    const santaSpeechText = document.getElementById("santa-speech-text");
+    const waveGreetings = [
+      "Ho, ho, ho! I see you waving! Merry Christmas from the North Pole!",
+      "Well hello there! What a cheerful wave! Have you been on the Nice List this year?",
+      "Ho, ho, ho! Greetings friend! May your holidays be filled with snow, warmth, and joy!",
+      "A big jolly wave right back at you! Want to hear our 3D chorus sing a carol?"
+    ];
+    let lastSpokenMessage = waveGreetings[0];
+
+    function santaSpeak(message) {
+      lastSpokenMessage = message;
+      santaSpeechText.textContent = `"${message}"`;
+      state.santaWaveTimer = 2.6; // Trigger 2.6 seconds of 3D right-arm waving
+
+      if (!("speechSynthesis" in window)) return;
+      try {
+        window.speechSynthesis.cancel();
+        const utterance = new SpeechSynthesisUtterance(message);
+        utterance.pitch = 0.85;
+        utterance.rate = 0.96;
+
+        state.santaSpeaking = true;
+        utterance.onend = () => {
+          state.santaSpeaking = false;
+          if (!state.isCarolsPlaying) state.mouthOpenTargets[0] = 0;
+        };
+        utterance.onerror = () => {
+          state.santaSpeaking = false;
+          state.mouthOpenTargets[0] = 0;
+        };
+        window.speechSynthesis.speak(utterance);
+      } catch (err) {
+        console.warn("Speech synthesis error:", err);
+      }
+    }
+
+    document.getElementById("btn-replay-voice").addEventListener("click", () => {
+      santaSpeak(lastSpokenMessage);
+    });
+
+    function triggerWaveGreeting(reason = "Hand wave detected!") {
+      const now = Date.now();
+      if (now - state.lastWaveTriggerTime < state.waveCooldownMs) return;
+      state.lastWaveTriggerTime = now;
+
+      const greeting = waveGreetings[Math.floor(Math.random() * waveGreetings.length)];
+      document.getElementById("wave-feedback").textContent = `✨ ${reason}`;
+      santaSpeak(greeting);
+    }
+
+    document.getElementById("btn-manual-wave").addEventListener("click", () => {
+      state.lastWaveTriggerTime = 0;
+      triggerWaveGreeting("Manual wave triggered!");
+    });
+
+    // =========================================================================
+    // 5. MEDIAPIPE HANDLANDMARKER (WEBCAM HAND WAVE DETECTION)
+    // =========================================================================
+    const videoEl = document.getElementById("webcam-video");
+    const handCanvas = document.getElementById("hand-canvas");
+    const handCtx = handCanvas.getContext("2d");
+    const btnToggleCamera = document.getElementById("btn-toggle-camera");
+    const webcamPlaceholder = document.getElementById("webcam-placeholder");
+    const dotCamera = document.getElementById("dot-camera");
+    const textCamera = document.getElementById("text-camera");
+
+    async function initHandLandmarker() {
+      if (state.handLandmarker) return state.handLandmarker;
+      document.getElementById("wave-feedback").textContent = "Loading MediaPipe...";
+      const vision = await FilesetResolver.forVisionTasks(
+        "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm"
+      );
+      state.handLandmarker = await HandLandmarker.createFromOptions(vision, {
+        baseOptions: {
+          modelAssetPath: "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task",
+          delegate: "GPU"
+        },
+        runningMode: "VIDEO",
+        numHands: 2
+      });
+      return state.handLandmarker;
+    }
+
+    function detectHorizontalWave(normalizedX) {
+      const now = performance.now();
+      state.wristHistory.push({ x: normalizedX, time: now });
+      state.wristHistory = state.wristHistory.filter(pt => now - pt.time <= 900);
+      if (state.wristHistory.length < 6) return false;
+
+      let reversals = 0;
+      let lastDirection = 0;
+      let anchorX = state.wristHistory[0].x;
+      const minSwing = 0.065;
+
+      for (let i = 1; i < state.wristHistory.length; i++) {
+        const diff = state.wristHistory[i].x - anchorX;
+        if (Math.abs(diff) >= minSwing) {
+          const dir = diff > 0 ? 1 : -1;
+          if (lastDirection !== 0 && dir !== lastDirection) reversals++;
+          lastDirection = dir;
+          anchorX = state.wristHistory[i].x;
+        }
+      }
+
+      if (reversals >= 2) {
+        state.wristHistory = [];
+        return true;
+      }
+      return false;
+    }
+
+    async function predictWebcamFrame() {
+      if (!state.cameraActive) return;
+
+      if (videoEl.readyState >= 2 && videoEl.currentTime !== state.lastVideoTime) {
+        state.lastVideoTime = videoEl.currentTime;
+        handCanvas.width = videoEl.videoWidth;
+        handCanvas.height = videoEl.videoHeight;
+
+        const results = state.handLandmarker.detectForVideo(videoEl, performance.now());
+        handCtx.clearRect(0, 0, handCanvas.width, handCanvas.height);
+
+        if (results.landmarks && results.landmarks.length > 0) {
+          const landmarks = results.landmarks[0];
+          for (let i = 0; i < landmarks.length; i++) {
+            const lm = landmarks[i];
+            handCtx.beginPath();
+            handCtx.arc(lm.x * handCanvas.width, lm.y * handCanvas.height, i === 0 ? 6 : 4, 0, 2 * Math.PI);
+            handCtx.fillStyle = i % 2 === 0 ? "#facc15" : "#ef4444";
+            handCtx.fill();
+          }
+
+          const centerX = (landmarks[0].x + landmarks[9].x) / 2;
+          if (detectHorizontalWave(centerX)) {
+            triggerWaveGreeting("Hand wave detected!");
+          }
+        }
+      }
+      requestAnimationFrame(predictWebcamFrame);
+    }
+
+    btnToggleCamera.addEventListener("click", async () => {
+      if (state.cameraActive) {
+        state.cameraActive = false;
+        const stream = videoEl.srcObject;
+        if (stream) stream.getTracks().forEach(t => t.stop());
+        videoEl.srcObject = null;
+        videoEl.classList.add("hidden");
+        webcamPlaceholder.classList.remove("hidden");
+        handCtx.clearRect(0, 0, handCanvas.width, handCanvas.height);
+
+        btnToggleCamera.textContent = "Enable Webcam";
+        btnToggleCamera.classList.replace("bg-slate-600", "bg-red-600");
+        dotCamera.className = "w-2 h-2 rounded-full bg-slate-500";
+        textCamera.textContent = "Camera: Off";
+        document.getElementById("wave-feedback").textContent = "Camera stopped";
+        return;
+      }
+
+      try {
+        btnToggleCamera.disabled = true;
+        btnToggleCamera.textContent = "Starting...";
+        await initHandLandmarker();
+
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { width: { ideal: 480 }, height: { ideal: 360 }, facingMode: "user" },
+          audio: false
+        });
+        videoEl.srcObject = stream;
+        await videoEl.play();
+
+        state.cameraActive = true;
+        webcamPlaceholder.classList.add("hidden");
+        videoEl.classList.remove("hidden");
+        btnToggleCamera.textContent = "Stop Webcam";
+        btnToggleCamera.classList.replace("bg-red-600", "bg-slate-600");
+        dotCamera.className = "w-2 h-2 rounded-full bg-emerald-400 animate-pulse";
+        textCamera.textContent = "Camera: Wave Ready";
+        document.getElementById("wave-feedback").textContent = "👋 Wave side-to-side!";
+        predictWebcamFrame();
+      } catch (err) {
+        console.error("Camera error:", err);
+        dotCamera.className = "w-2 h-2 rounded-full bg-rose-500";
+        textCamera.textContent = "Camera: Blocked";
+        document.getElementById("wave-feedback").textContent = "Use Wave / Greet button";
+        btnToggleCamera.textContent = "Enable Webcam";
+      } finally {
+        btnToggleCamera.disabled = false;
+      }
+    });
+
+    // =========================================================================
+    // 6. PRESS 'E' TO TALK TO SANTA (WEB SPEECH API)
+    // =========================================================================
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    const dotMic = document.getElementById("dot-mic");
+    const textMic = document.getElementById("text-mic");
+    const btnTalkE = document.getElementById("btn-talk-e");
+    const userTranscriptEl = document.getElementById("user-transcript");
+    let recognition = null;
+
+    if (SpeechRecognition) {
+      recognition = new SpeechRecognition();
+      recognition.lang = "en-US";
+      recognition.interimResults = false;
+
+      recognition.onstart = () => {
+        state.isListening = true;
+        dotMic.className = "w-2 h-2 rounded-full bg-red-500 animate-ping";
+        textMic.textContent = "Listening...";
+        btnTalkE.textContent = "🔴 Listening...";
+      };
+
+      recognition.onresult = (event) => {
+        const spokenText = event.results[0][0].transcript;
+        userTranscriptEl.textContent = `"${spokenText}"`;
+        handleUserMessageToSanta(spokenText);
+      };
+
+      recognition.onerror = (event) => {
+        userTranscriptEl.textContent = `Mic notice (${event.error}) — try typing below!`;
+      };
+
+      recognition.onend = () => {
+        state.isListening = false;
+        dotMic.className = "w-2 h-2 rounded-full bg-amber-400";
+        textMic.textContent = "Press [E] to Speak";
+        btnTalkE.textContent = "🎤 Speak Now [E]";
+      };
+    }
+
+    function startListeningToUser() {
+      if (!recognition) {
+        userTranscriptEl.textContent = "Speech recognition unavailable here — type your message below!";
+        document.getElementById("chat-input").focus();
+        return;
+      }
+      if (state.isListening) return;
+      if (state.isCarolsPlaying) stopCarol();
+      try {
+        recognition.start();
+      } catch (e) {
+        console.warn(e);
+      }
+    }
+
+    window.addEventListener("keydown", (event) => {
+      const tag = document.activeElement?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      if (event.key.toLowerCase() === "e" && !event.repeat) {
+        event.preventDefault();
+        startListeningToUser();
+      }
+    });
+
+    btnTalkE.addEventListener("click", startListeningToUser);
+
+    document.getElementById("chat-form").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const input = document.getElementById("chat-input");
+      const text = input.value.trim();
+      if (!text) return;
+      userTranscriptEl.textContent = `"${text}"`;
+      input.value = "";
+      handleUserMessageToSanta(text);
+    });
+
+    function handleUserMessageToSanta(rawText) {
+      const msg = rawText.toLowerCase();
+
+      if (msg.includes("carol") || msg.includes("sing") || msg.includes("song") || msg.includes("music")) {
+        santaSpeak("Ho, ho, ho! Everybody in the clearing, let's sing a Christmas carol together!");
+        startCarol();
+        return;
+      }
+      if (msg.includes("jingle")) {
+        selectCarol(0);
+        santaSpeak("Jingle Bells it is! Take it away Jingle, Frosty, and Rudolph!");
+        startCarol();
+        return;
+      }
+      if (msg.includes("silent night")) {
+        selectCarol(2);
+        santaSpeak("Silent Night is so peaceful under the North Pole stars. Listen closely!");
+        startCarol();
+        return;
+      }
+      if (msg.includes("rudolph") || msg.includes("reindeer")) {
+        santaSpeak("Rudolph's glowing red nose lights up the whole snowy forest!");
+        return;
+      }
+      if (msg.includes("elf") || msg.includes("gift") || msg.includes("present") || msg.includes("toy")) {
+        santaSpeak("Look under our decorated 3D Christmas tree! Jingle wrapped those presents specially for the holidays!");
+        return;
+      }
+      if (msg.includes("snowman") || msg.includes("frosty") || msg.includes("snow")) {
+        santaSpeak("Frosty loves this crisp North Pole snowfall! Try dragging the screen to look around our winter clearing!");
+        return;
+      }
+      if (msg.includes("hello") || msg.includes("hi") || msg.includes("merry") || msg.includes("christmas")) {
+        santaSpeak("Merry Christmas to you too! Wishing you peace, warmth, and holiday cheer!");
+        return;
+      }
+
+      const replies = [
+        "Ho, ho, ho! That fills my heart with Christmas cheer! You are right at the top of my Nice List!",
+        "Marvelous! Say 'sing a carol' or press Play if you want to hear our 3D chorus perform!",
+        "Ho, ho, ho! Warmest greetings from me, Jingle, Frosty, and Rudolph!"
+      ];
+      santaSpeak(replies[Math.floor(Math.random() * replies.length)]);
+    }
+
+    // =========================================================================
+    // 7. WEB AUDIO API CHRISTMAS CAROL CHIME SYNTHESIZER
+    // =========================================================================
+    const NOTES = {
+      C4: 261.63, D4: 293.66, E4: 329.63, F4: 349.23, G4: 392.00, A4: 440.00, B4: 493.88,
+      C5: 523.25, D5: 587.33, E5: 659.25, F5: 698.46, G5: 783.99, REST: 0
+    };
+
+    const CAROLS = [
+      {
+        title: "1. Jingle Bells",
+        tempoMs: 260,
+        notes: [
+          [NOTES.E4, 1], [NOTES.E4, 1], [NOTES.E4, 2],
+          [NOTES.E4, 1], [NOTES.E4, 1], [NOTES.E4, 2],
+          [NOTES.E4, 1], [NOTES.G4, 1], [NOTES.C4, 1.5], [NOTES.D4, 0.5], [NOTES.E4, 3], [NOTES.REST, 1],
+          [NOTES.F4, 1], [NOTES.F4, 1], [NOTES.F4, 1.5], [NOTES.F4, 0.5],
+          [NOTES.F4, 1], [NOTES.E4, 1], [NOTES.E4, 1], [NOTES.E4, 0.5], [NOTES.E4, 0.5],
+          [NOTES.E4, 1], [NOTES.D4, 1], [NOTES.D4, 1], [NOTES.E4, 1], [NOTES.D4, 2], [NOTES.G4, 2]
+        ]
+      },
+      {
+        title: "2. We Wish You a Merry Christmas",
+        tempoMs: 280,
+        notes: [
+          [NOTES.C4, 1],
+          [NOTES.F4, 1], [NOTES.F4, 0.5], [NOTES.G4, 0.5], [NOTES.F4, 0.5], [NOTES.E4, 0.5],
+          [NOTES.D4, 1], [NOTES.D4, 1], [NOTES.D4, 1],
+          [NOTES.G4, 1], [NOTES.G4, 0.5], [NOTES.A4, 0.5], [NOTES.G4, 0.5], [NOTES.F4, 0.5],
+          [NOTES.E4, 1], [NOTES.C4, 1], [NOTES.C4, 1],
+          [NOTES.A4, 1], [NOTES.A4, 0.5], [NOTES.B4, 0.5], [NOTES.A4, 0.5], [NOTES.G4, 0.5],
+          [NOTES.F4, 1], [NOTES.D4, 1], [NOTES.C4, 0.5], [NOTES.C4, 0.5],
+          [NOTES.D4, 1], [NOTES.G4, 1], [NOTES.E4, 1], [NOTES.F4, 2.5]
+        ]
+      },
+      {
+        title: "3. Silent Night",
+        tempoMs: 360,
+        notes: [
+          [NOTES.G4, 1.5], [NOTES.A4, 0.5], [NOTES.G4, 1], [NOTES.E4, 2.5], [NOTES.REST, 0.5],
+          [NOTES.G4, 1.5], [NOTES.A4, 0.5], [NOTES.G4, 1], [NOTES.E4, 2.5], [NOTES.REST, 0.5],
+          [NOTES.D5, 2], [NOTES.D5, 1], [NOTES.B4, 2.5], [NOTES.REST, 0.5],
+          [NOTES.C5, 2], [NOTES.C5, 1], [NOTES.G4, 2.5], [NOTES.REST, 0.5],
+          [NOTES.A4, 2], [NOTES.A4, 1], [NOTES.C5, 1.5], [NOTES.B4, 0.5], [NOTES.A4, 1],
+          [NOTES.G4, 1.5], [NOTES.A4, 0.5], [NOTES.G4, 1], [NOTES.E4, 2.5]
+        ]
+      }
+    ];
+
+    const carolSelect = document.getElementById("carol-select");
+    const carolTitle = document.getElementById("carol-title");
+    const btnCarolToggle = document.getElementById("btn-carol-toggle");
+    const carolProgress = document.getElementById("carol-progress");
+    const dotCarol = document.getElementById("dot-carol");
+    const textCarol = document.getElementById("text-carol");
+
+    function playChimeNote(frequency, durationSec) {
+      if (!frequency || frequency <= 0) return;
+
+      if (!state.audioCtx) {
+        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+        state.audioCtx = new AudioContextClass();
+      }
+      if (state.audioCtx.state === "suspended") {
+        state.audioCtx.resume();
+      }
+
+      const now = state.audioCtx.currentTime;
+      const oscMain = state.audioCtx.createOscillator();
+      const oscBell = state.audioCtx.createOscillator();
+      const oscBass = state.audioCtx.createOscillator();
+      const gainNode = state.audioCtx.createGain();
+
+      oscMain.type = "triangle";
+      oscMain.frequency.setValueAtTime(frequency, now);
+
+      oscBell.type = "sine";
+      oscBell.frequency.setValueAtTime(frequency * 2, now);
+
+      oscBass.type = "sine";
+      oscBass.frequency.setValueAtTime(frequency * 0.5, now);
+
+      const bellGain = state.audioCtx.createGain();
+      bellGain.gain.setValueAtTime(0.16, now);
+
+      const bassGain = state.audioCtx.createGain();
+      bassGain.gain.setValueAtTime(0.14, now);
+
+      gainNode.gain.setValueAtTime(0.001, now);
+      gainNode.gain.exponentialRampToValueAtTime(0.24, now + 0.03);
+      gainNode.gain.exponentialRampToValueAtTime(0.001, now + durationSec + 0.25);
+
+      oscMain.connect(gainNode);
+      oscBell.connect(bellGain);
+      oscBass.connect(bassGain);
+      bellGain.connect(gainNode);
+      bassGain.connect(gainNode);
+      gainNode.connect(state.audioCtx.destination);
+
+      oscMain.start(now);
+      oscBell.start(now);
+      oscBass.start(now);
+      oscMain.stop(now + durationSec + 0.28);
+      oscBell.stop(now + durationSec + 0.28);
+      oscBass.stop(now + durationSec + 0.28);
+    }
+
+    function playNextCarolStep() {
+      if (!state.isCarolsPlaying) return;
+
+      const carol = CAROLS[state.currentCarolIndex];
+      if (state.carolNoteIndex >= carol.notes.length) {
+        state.carolNoteIndex = 0;
+      }
+
+      const [freq, beats] = carol.notes[state.carolNoteIndex];
+      const stepMs = beats * carol.tempoMs;
+
+      playChimeNote(freq, stepMs / 1000);
+
+      // Drive 3D mouth targets for all 4 singing characters
+      for (let i = 0; i < 4; i++) {
+        state.mouthOpenTargets[i] = freq > 0 ? 1 : 0;
+      }
+      setTimeout(() => {
+        if (state.isCarolsPlaying) {
+          for (let i = 0; i < 4; i++) state.mouthOpenTargets[i] = 0;
+        }
+      }, Math.max(80, stepMs * 0.65));
+
+      const pct = ((state.carolNoteIndex + 1) / carol.notes.length) * 100;
+      carolProgress.style.width = `${pct}%`;
+
+      state.carolNoteIndex++;
+      state.carolTimerId = setTimeout(playNextCarolStep, stepMs);
+    }
+
+    function startCarol() {
+      if (state.isCarolsPlaying) return;
+      state.isCarolsPlaying = true;
+      btnCarolToggle.textContent = "⏸ Pause Carol";
+      btnCarolToggle.classList.replace("bg-emerald-600", "bg-amber-600");
+      dotCarol.className = "w-2 h-2 rounded-full bg-emerald-400 animate-pulse";
+      textCarol.textContent = `Singing: ${CAROLS[state.currentCarolIndex].title.slice(3)}`;
+      playNextCarolStep();
+    }
+
+    function stopCarol() {
+      state.isCarolsPlaying = false;
+      clearTimeout(state.carolTimerId);
+      state.mouthOpenTargets = [0, 0, 0, 0];
+      btnCarolToggle.textContent = "▶ Sing Carol";
+      btnCarolToggle.classList.replace("bg-amber-600", "bg-emerald-600");
+      dotCarol.className = "w-2 h-2 rounded-full bg-slate-500";
+      textCarol.textContent = "Chorus: Paused";
+    }
+
+    function selectCarol(index) {
+      const wasPlaying = state.isCarolsPlaying;
+      stopCarol();
+      state.currentCarolIndex = index;
+      state.carolNoteIndex = 0;
+      carolSelect.value = String(index);
+      carolTitle.textContent = CAROLS[index].title;
+      carolProgress.style.width = "0%";
+      if (wasPlaying) startCarol();
+    }
+
+    btnCarolToggle.addEventListener("click", () => {
+      state.isCarolsPlaying ? stopCarol() : startCarol();
+    });
+
+    carolSelect.addEventListener("change", (e) => {
+      selectCarol(Number(e.target.value));
+    });
+
+    document.getElementById("btn-carol-next").addEventListener("click", () => {
+      const nextIdx = (state.currentCarolIndex + 1) % CAROLS.length;
+      selectCarol(nextIdx);
+      if (!state.isCarolsPlaying) startCarol();
+    });
+
+    // =========================================================================
+    // 8. 3D ANIMATION LOOP (CHARACTER MOTION, WAVING, SINGING & SNOWFALL)
+    // =========================================================================
+    const clock = new THREE.Clock();
+
+    function animate() {
+      requestAnimationFrame(animate);
+
+      const dt = clock.getDelta();
+      const elapsed = clock.getElapsedTime();
+
+      // 1. Update 3D Falling Snow Particles
+      const posAttr = snowGeo.attributes.position;
+      for (let i = 0; i < snowCount; i++) {
+        let y = posAttr.getY(i) - snowSpeeds[i] * dt;
+        let x = posAttr.getX(i) + Math.sin(elapsed * 0.8 + i) * 0.25 * dt;
+        if (y < 0) {
+          y = 16;
+          x = (Math.random() - 0.5) * 32;
+        }
+        posAttr.setY(i, y);
+        posAttr.setX(i, x);
+      }
+      posAttr.needsUpdate = true;
+
+      // 2. Twinkle Tree Ornaments & Rotate Golden Star
+      starMesh.rotation.y = elapsed * 1.2;
+      ornamentMeshes.forEach((orb, idx) => {
+        orb.material.emissiveIntensity = 0.45 + 0.45 * Math.sin(elapsed * 3.5 + idx);
+      });
+
+      // 3. Santa's Articulated Right Arm Waving Animation
+      if (state.santaWaveTimer > 0) {
+        state.santaWaveTimer = Math.max(0, state.santaWaveTimer - dt);
+        // Raise arm up & wave side-to-side enthusiastically
+        santa3D.rightArmPivot.rotation.z = -2.35 + Math.sin(elapsed * 14) * 0.42;
+      } else {
+        // Smoothly return arm to relaxed resting angle
+        santa3D.rightArmPivot.rotation.z += (-0.25 - santa3D.rightArmPivot.rotation.z) * 0.1;
+      }
+
+      // 4. Santa Speaking Mouth Pulse
+      if (state.santaSpeaking) {
+        state.mouthOpenTargets[0] = (Math.sin(elapsed * 22) > 0) ? 1 : 0.15;
+      }
+
+      // 5. Animate All 4 3D Characters (Singing Bounce/Sway vs. Cozy Idle)
+      allCharacters3D.forEach((charObj, idx) => {
+        const phase = idx * 0.8;
+        if (state.isCarolsPlaying) {
+          // Energetic caroling bounce & rhythmic sway
+          charObj.root.position.y = Math.abs(Math.sin(elapsed * 6.5 + phase)) * 0.14;
+          charObj.root.rotation.z = Math.sin(elapsed * 4.5 + phase) * 0.08;
+          charObj.headGroup.rotation.z = Math.cos(elapsed * 4.5 + phase) * 0.10;
+        } else {
+          // Gentle breathing & head tilt
+          charObj.root.position.y = Math.sin(elapsed * 2.0 + phase) * 0.025;
+          charObj.root.rotation.z *= 0.9;
+          charObj.headGroup.rotation.z = Math.sin(elapsed * 1.4 + phase) * 0.04;
+        }
+
+        // Smooth 3D Mouth Opening/Closing
+        const targetScaleY = 0.45 + state.mouthOpenTargets[idx] * 1.15;
+        charObj.mouth.scale.y += (targetScaleY - charObj.mouth.scale.y) * 0.35;
+      });
+
+      controls.update();
+      renderer.render(scene, camera);
+    }
+
+    // Start the 3D render loop on window load
+    window.addEventListener("load", () => {
+      animate();
+    });
+  </script>
+</body>
+</html>
